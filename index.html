@@ -9,9 +9,25 @@
 html,body{margin:0;width:100%;height:100%;background:black;overflow:hidden}
 body{display:grid;place-items:center;user-select:none;touch-action:none}
 canvas{width:min(97vw,155vh,1200px);aspect-ratio:16/10;display:block;image-rendering:pixelated;outline:none}
+html,body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{height:100dvh;color:white;font:bold 16px monospace}
+#rotate{display:none}
+.touch canvas{width:min(100vw,160vh);width:min(100vw,160dvh)}
+.portrait canvas{display:none}
+.portrait #rotate{display:grid;justify-items:center;gap:24px;text-align:center}
+#rotate strong{font-size:9vw;letter-spacing:.06em}
+#rotate svg{width:96px}
 </style>
 </head>
 <body>
+<div id="rotate" role="status">
+  <strong>SLOP PONG</strong>
+  <svg viewBox="0 0 96 76" fill="none" stroke="white" stroke-width="4" aria-hidden="true">
+    <rect x="4" y="28" width="88" height="44" rx="6"/>
+    <path d="M22 17 Q48 -9 74 17 H60 M74 17 V3 M18 37 V55 M78 45 V63 M48 49 V53"/>
+  </svg>
+  Rotate your device to play
+</div>
 <canvas id="game" width="960" height="600" tabindex="0" aria-label="SLOP PONG. Press 1 for solo or 2 for two players. Arrows control player one, WASD controls player two. Escape pauses."></canvas>
 <script>
 'use strict';
@@ -25,6 +41,24 @@ const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
 const pad=n=>String(n).padStart(2,'0');
 try { best=Number(localStorage.getItem(storageKey)) || 0 } catch {}
 
+// Bind each finger to its starting side until it lifts, even across midfield.
+const drags = new Map();
+let touch=matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints>0;
+let portrait=false;
+function layout(){
+  portrait=touch && innerHeight>innerWidth;
+  document.body.classList.toggle('touch',touch);
+  document.body.classList.toggle('portrait',portrait);
+  drags.clear();
+  if(portrait) pause();
+}
+window.addEventListener('resize',layout);
+async function fullscreen(){
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { /* The game can still run inline. */ }
+}
 function enableAudio(){
   try {
     audio ??= new AudioContext();
@@ -44,6 +78,7 @@ function beep(frequency,duration=.06){
 function change(next){
   state=next;
   selected=0;
+  drags.clear();
   keys.clear();
   target=null;
   canvas.style.cursor=state==='playing'?'none':'default';
@@ -169,25 +204,38 @@ function text(str,x,y,size=17,align='center',color='white'){
   ctx.fillText(str,x,y);
 }
 function button(label,y,index,active){
-  buttons.push({y,index});
-  if(active) box(310,y,340,46);
-  text(active?'> '+label+' <':label,480,y+24,21,'center',active?'black':'white');
+  const h=touch?76:46;
+  if(touch) y=(state==='home'?278:state==='paused'?230:284)+index*86;
+  buttons.push({y,h,index});
+  if(active) box(310,y,340,h);
+  text(active?'> '+label+' <':label,480,y+h/2,touch?28:21,'center',active?'black':'white');
 }
 function draw(){
   buttons=[];
   box(0,0,960,600,'black');
   box(16,72,928,4);
   box(16,540,928,4);
-  text(sound?'M  SOUND ON':'M  SOUND OFF',935,36,16,'right');
+  if(touch && state==='playing'){
+    box(810,21,9,30);
+    box(826,21,9,30);
+    text('PAUSE',890,37,23);
+  } else if(touch) text(sound?'SOUND ON':'SOUND OFF',935,36,23,'right');
+  else text(sound?'M  SOUND ON':'M  SOUND OFF',935,36,16,'right');
   if(state==='home'){
-    text('HIGH SCORE  '+pad(best),25,36,19,'left');
-    text('ARCADE  /  01',480,36,16);
+    text('HIGH SCORE  '+pad(best),25,36,touch?23:19,'left');
+    if(touch && document.fullscreenEnabled) text(document.fullscreenElement?'EXIT FULLSCREEN':'FULLSCREEN',480,36,23);
+    else text('ARCADE  /  01',480,36,16);
     box(30,middle+Math.sin(time*.85)*115-half,13,84);
     box(917,middle+Math.sin(time*.85+2.6)*115-half,13,84);
     pixel('SLOP PONG',480,132,13);
     box(154,251,652,3);
     button('1 PLAYER',300,0,!duo);
     button('2 PLAYERS',356,1,duo);
+    if(touch){
+      text('TAP A MODE TO START',480,492,24);
+      text('SOLO  /  DRAG ANYWHERE       DUO  /  DRAG ON YOUR HALF',480,571,22);
+      return;
+    }
     text(duo?'PLAYER 1 vs. PLAYER 2':'YOU vs. COMPUTER',480,433,16);
     if(time%1.35<1.04) text('press any key to start',480,488,23);
     text('↑ ↓  SELECT',24,574,16,'left');
@@ -204,9 +252,16 @@ function draw(){
   box(30,players[0]-half,13,84);
   box(917,players[1]-half,13,84);
   if(delay<=0 || Math.floor(time*8)%2===0) box(ball.x-radius,ball.y-radius,14,14);
+  if(touch){
+    if(duo){
+      text('P1  /  DRAG LEFT HALF',240,572,23);
+      text('P2  /  DRAG RIGHT HALF',720,572,23);
+    } else text('DRAG UP OR DOWN ANYWHERE',480,572,23);
+  } else {
   text(duo?'P1  ↑ ↓':'↑ ↓  /  WASD  /  MOUSE',24,574,17,'left');
   text('ESC  PAUSE',480,574,16);
   text(duo?'P2  W A S D':'5 MISSES MAX',936,574,17,'right');
+  }
   if(state==='playing') return;
   box(175,125,610,368);
   box(178,128,604,362,'black');
@@ -222,7 +277,7 @@ function draw(){
 }
 
 window.addEventListener('keydown',e=>{
-  if(e.ctrlKey || e.altKey || e.metaKey || e.key==='Tab') return;
+  if(portrait || e.ctrlKey || e.altKey || e.metaKey || e.key==='Tab') return;
   e.preventDefault();
   if(e.repeat) return;
   enableAudio();
@@ -248,30 +303,61 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 function pointer(e){
+  const finger=e.pointerType!=='mouse';
+  const click=e.type==='pointerdown';
+  if(finger && !touch){ touch=true; layout() }
+  if(portrait) return;
   const bounds=canvas.getBoundingClientRect();
   const x=(e.clientX-bounds.left)*960/bounds.width;
   const y=(e.clientY-bounds.top)*600/bounds.height;
-  const click=e.type==='pointerdown';
+  if(finger && !click){
+    const drag=drags.get(e.pointerId);
+    if(drag){
+      const delta=(y-drag.y)*1.25;
+      players[drag.side]=clamp(players[drag.side]+delta,topY+half,bottomY-half);
+      drag.y=y;
+    }
+    return;
+  }
   if(click){
     e.preventDefault();
     enableAudio();
-    if(x>790 && y<65){ sound=!sound; beep(620); return }
+    if(y>=0 && y<76 && x>=775 && x<=960){
+      if(touch && state==='playing') pause();
+      else { sound=!sound; beep(620) }
+      return;
+    }
+    if(touch && state==='home' && document.fullscreenEnabled && y<76 && Math.abs(x-480)<140){
+      fullscreen();
+      return;
+    }
   }
   if(state==='playing'){
-    if(click && y>540 && Math.abs(x-480)<90) pause();
-    else if(!duo) target=y;
+    if(finger){
+      const side=duo && x>=480?1:0;
+      if([...drags.values()].some(d=>d.side===side)) return;
+      target=null;
+      drags.set(e.pointerId,{side,y});
+      document.body.setPointerCapture(e.pointerId);
+    } else if(click && !touch && y>540 && Math.abs(x-480)<90) pause();
+    else if(!duo && !drags.size) target=y;
     return;
   }
-  const hit=buttons.find(b=>x>=310 && x<=650 && y>=b.y && y<=b.y+46);
+  const hit=buttons.find(b=>x>=310 && x<=650 && y>=b.y && y<=b.y+b.h);
   canvas.style.cursor=hit || state==='home'?'pointer':'default';
   if(hit){
     if(state==='home') duo=hit.index===1;
     else selected=hit.index;
     if(click) choose(hit.index);
-  } else if(click && state==='home') start();
+  } else if(click && state==='home' && (!finger || (y>=450 && y<540))) start();
 }
-canvas.addEventListener('pointermove',pointer);
-canvas.addEventListener('pointerdown',pointer);
+// Listen across the viewport so thumbs can use the side margins on wide phones.
+for(const type of ['pointermove','pointerdown']){
+  document.body.addEventListener(type,pointer);
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  document.body.addEventListener(type,e=>drags.delete(e.pointerId));
+}
 window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause() });
 function frame(now){
@@ -283,6 +369,7 @@ function frame(now){
   draw();
   requestAnimationFrame(frame);
 }
+layout();
 draw();
 requestAnimationFrame(frame);
 </script>
