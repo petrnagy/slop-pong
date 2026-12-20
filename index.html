@@ -11,23 +11,13 @@ body{display:grid;place-items:center;user-select:none;touch-action:none}
 canvas{width:min(97vw,155vh,1200px);aspect-ratio:16/10;display:block;image-rendering:pixelated;outline:none}
 html,body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
 body{height:100dvh;color:white;font:bold 16px monospace}
-#rotate{display:none}
+
 .touch canvas{width:min(100vw,160vh);width:min(100vw,160dvh)}
-.portrait canvas{display:none}
-.portrait #rotate{display:grid;justify-items:center;gap:24px;text-align:center}
-#rotate strong{font-size:9vw;letter-spacing:.06em}
-#rotate svg{width:96px}
+.portrait canvas{width:min(100vw,54.545vh);width:min(100vw,54.545dvh);aspect-ratio:6/11}
 </style>
 </head>
 <body>
-<div id="rotate" role="status">
-  <strong>SLOP PONG</strong>
-  <svg viewBox="0 0 96 76" fill="none" stroke="white" stroke-width="4" aria-hidden="true">
-    <rect x="4" y="28" width="88" height="44" rx="6"/>
-    <path d="M22 17 Q48 -9 74 17 H60 M74 17 V3 M18 37 V55 M78 45 V63 M48 49 V53"/>
-  </svg>
-  Rotate your device to play
-</div>
+
 <canvas id="game" width="960" height="600" tabindex="0" aria-label="SLOP PONG. Press 1 for solo or 2 for two players. Arrows control player one, WASD controls player two. Escape pauses."></canvas>
 <script>
 'use strict';
@@ -44,13 +34,20 @@ try { best=Number(localStorage.getItem(storageKey)) || 0 } catch {}
 // Bind each finger to its starting side until it lifts, even across midfield.
 const drags = new Map();
 let touch=matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints>0;
-let portrait=false;
+let portrait=false, rotationDelay=0;
 function layout(){
-  portrait=touch && innerHeight>innerWidth;
+  const vertical=innerHeight>innerWidth;
   document.body.classList.toggle('touch',touch);
+  if(vertical===portrait) return;
+  portrait=vertical;
   document.body.classList.toggle('portrait',portrait);
+  canvas.width=portrait?600:960;
+  canvas.height=portrait?1100:600;
   drags.clear();
-  if(portrait) pause();
+  target=null;
+  keys.clear();
+  if(state==='playing') rotationDelay=1;
+  draw();
 }
 window.addEventListener('resize',layout);
 async function fullscreen(){
@@ -77,6 +74,7 @@ function beep(frequency,duration=.06){
 }
 function change(next){
   state=next;
+  rotationDelay=0;
   selected=0;
   drags.clear();
   keys.clear();
@@ -210,7 +208,70 @@ function button(label,y,index,active){
   if(active) box(310,y,340,h);
   text(active?'> '+label+' <':label,480,y+h/2,touch?28:21,'center',active?'black':'white');
 }
+function portraitButton(label,y,index,active){
+  buttons.push({y,h:90,index});
+  if(active) box(90,y,420,90);
+  else {
+    box(90,y,420,90);
+    box(93,y+3,414,84,'black');
+  }
+  text(label,300,y+45,31,'center',active?'black':'white');
+}
+
+// Keep physics in landscape coordinates. Rotate only the court, never the UI.
+const courtX=y=>300+(y-middle)*1.2;
+const courtY=x=>550+(480-x)*.96;
+function drawPortrait(){
+  box(0,0,600,1100,'black');
+  const playing=state==='playing';
+  text(playing?'Ⅱ PAUSE':sound?'SOUND ON':'SOUND OFF',580,42,24,'right');
+  if(state==='home'){
+    text('BEST  '+pad(best),20,42,24,'left');
+    box(20,84,560,4);
+    box(240+130*Math.sin(time),145,120,14);
+    pixel('SLOP PONG',300,239,10);
+    text('DRAG LEFT OR RIGHT',300,365,26);
+    portraitButton('1 PLAYER',438,0,!duo);
+    text('Play from the bottom',300,568,24);
+    portraitButton('2 PLAYERS',642,1,duo);
+    text('P1 bottom  /  P2 top',300,772,24);
+    box(240-130*Math.sin(time),912,120,14);
+    box(20,1012,560,4);
+    text(document.fullscreenEnabled?(document.fullscreenElement?'EXIT FULLSCREEN':'FULLSCREEN'):'TAP A MODE TO PLAY',300,1057,24);
+    return;
+  }
+  text((duo?'P2  ':'CPU  ')+pad(scores[1]),20,42,30,'left');
+  text((duo?'P1  ':'YOU  ')+pad(scores[0]),20,1058,30,'left');
+  text(duo?'FIRST TO 11':'BEST  '+pad(best),580,1058,24,'right');
+  box(18,88,4,924);
+  box(578,88,4,924);
+  for(let x=28;x<570;x+=24) box(x,548,12,4);
+  for(let i=0;i<2;i++) box(courtX(players[i])-50,courtY(i?923.5:36.5)-7,100,14);
+  if(delay<=0 || Math.floor(time*8)%2===0) box(courtX(ball.y)-8,courtY(ball.x)-8,16,16);
+  if(playing) return;
+  box(40,290,520,520);
+  box(44,294,512,512,'black');
+  if(state==='paused'){
+    pixel('PAUSED',300,337,9);
+    ['RESUME','RESTART','QUIT'].forEach((label,i)=>portraitButton(label,449+i*112,i,selected===i));
+  } else {
+    pixel(duo?(scores[0]>scores[1]?'P1 WINS':'P2 WINS'):'GAME OVER',300,360,8);
+    text(duo?scores.join('  -  '):(record?'NEW HIGH SCORE!  ':'SCORE  ')+pad(scores[0]),300,475,29);
+    portraitButton('PLAY AGAIN',531,0,selected===0);
+    portraitButton('QUIT',650,1,selected===1);
+  }
+}
 function draw(){
+  buttons=[];
+  if(portrait) drawPortrait();
+  else drawLandscape();
+  if(rotationDelay>0){
+    const x=canvas.width/2,y=canvas.height/2;
+    box(x-90,y-30,180,60);
+    text('READY',x,y,30,'center','black');
+  }
+}
+function drawLandscape(){
   buttons=[];
   box(0,0,960,600,'black');
   box(16,72,928,4);
@@ -277,7 +338,7 @@ function draw(){
 }
 
 window.addEventListener('keydown',e=>{
-  if(portrait || e.ctrlKey || e.altKey || e.metaKey || e.key==='Tab') return;
+  if(e.ctrlKey || e.altKey || e.metaKey || e.key==='Tab') return;
   e.preventDefault();
   if(e.repeat) return;
   enableAudio();
@@ -306,50 +367,51 @@ function pointer(e){
   const finger=e.pointerType!=='mouse';
   const click=e.type==='pointerdown';
   if(finger && !touch){ touch=true; layout() }
-  if(portrait) return;
   const bounds=canvas.getBoundingClientRect();
-  const x=(e.clientX-bounds.left)*960/bounds.width;
-  const y=(e.clientY-bounds.top)*600/bounds.height;
+  const x=(e.clientX-bounds.left)*canvas.width/bounds.width;
+  const y=(e.clientY-bounds.top)*canvas.height/bounds.height;
+  const axis=portrait?middle+(x-300)/1.2:y;
   if(finger && !click){
     const drag=drags.get(e.pointerId);
     if(drag){
-      const delta=(y-drag.y)*1.25;
+      const delta=(axis-drag.axis)*1.25;
       players[drag.side]=clamp(players[drag.side]+delta,topY+half,bottomY-half);
-      drag.y=y;
+      drag.axis=axis;
     }
     return;
   }
   if(click){
     e.preventDefault();
     enableAudio();
-    if(y>=0 && y<76 && x>=775 && x<=960){
-      if(touch && state==='playing') pause();
+    if(y>=0 && (portrait?y<88 && x>=380 && x<=600:y<76 && x>=775 && x<=960)){
+      if((portrait || touch) && state==='playing') pause();
       else { sound=!sound; beep(620) }
       return;
     }
-    if(touch && state==='home' && document.fullscreenEnabled && y<76 && Math.abs(x-480)<140){
+    if(state==='home' && document.fullscreenEnabled &&
+       (portrait?y>=1012 && y<=1100:touch && y<76 && Math.abs(x-480)<140)){
       fullscreen();
       return;
     }
   }
   if(state==='playing'){
     if(finger){
-      const side=duo && x>=480?1:0;
+      const side=duo && (portrait?y<550:x>=480)?1:0;
       if([...drags.values()].some(d=>d.side===side)) return;
       target=null;
-      drags.set(e.pointerId,{side,y});
+      drags.set(e.pointerId,{side,axis});
       document.body.setPointerCapture(e.pointerId);
-    } else if(click && !touch && y>540 && Math.abs(x-480)<90) pause();
-    else if(!duo && !drags.size) target=y;
+    } else if(click && !portrait && !touch && y>540 && Math.abs(x-480)<90) pause();
+    else if(!duo && !drags.size) target=axis;
     return;
   }
-  const hit=buttons.find(b=>x>=310 && x<=650 && y>=b.y && y<=b.y+b.h);
+  const hit=buttons.find(b=>Math.abs(x-canvas.width/2)<=(portrait?210:170) && y>=b.y && y<=b.y+b.h);
   canvas.style.cursor=hit || state==='home'?'pointer':'default';
   if(hit){
     if(state==='home') duo=hit.index===1;
     else selected=hit.index;
     if(click) choose(hit.index);
-  } else if(click && state==='home' && (!finger || (y>=450 && y<540))) start();
+  } else if(click && state==='home' && (!finger || (!portrait && y>=450 && y<540))) start();
 }
 // Listen across the viewport so thumbs can use the side margins on wide phones.
 for(const type of ['pointermove','pointerdown']){
@@ -363,6 +425,12 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause() }
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);
   last=now;
+  if(rotationDelay>0){
+    rotationDelay=Math.max(0,rotationDelay-dt);
+    draw();
+    requestAnimationFrame(frame);
+    return;
+  }
   time+=dt;
   const steps=Math.ceil(dt*180);
   for(let i=0;i<steps && state==='playing';i++) update(dt/steps);
