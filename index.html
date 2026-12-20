@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SLOP PONG</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:black;overflow:hidden}
+body{display:grid;place-items:center;user-select:none;touch-action:none}
+canvas{width:min(97vw,155vh,1200px);aspect-ratio:16/10;display:block;image-rendering:pixelated;outline:none}
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="600" tabindex="0" aria-label="SLOP PONG. Press 1 for solo or 2 for two players. Arrows control player one, WASD controls player two. Escape pauses."></canvas>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const topY=76, bottomY=540, middle=308, half=42, radius=7;
+const keys=new Set(), storageKey='slop-pong.best';
+let state='home', duo=false, selected=0, scores=[0,0], best=0;
+let players=[middle,middle], ball, target=null, delay=0, hits=0;
+let audio, sound=true, record=false, buttons=[], time=0, last=performance.now();
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+const pad=n=>String(n).padStart(2,'0');
+try { best=Number(localStorage.getItem(storageKey)) || 0 } catch {}
+
+function enableAudio(){
+  try {
+    audio ??= new AudioContext();
+    if(audio.state==='suspended') audio.resume();
+  } catch {}
+}
+function beep(frequency,duration=.06){
+  if(!audio || !sound) return;
+  const tone=audio.createOscillator(), gain=audio.createGain(), now=audio.currentTime;
+  tone.type='square';
+  tone.frequency.value=frequency;
+  gain.gain.setValueAtTime(.035,now);
+  gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+  tone.connect(gain).connect(audio.destination);
+  tone.start(); tone.stop(now+duration);
+}
+function change(next){
+  state=next;
+  selected=0;
+  keys.clear();
+  target=null;
+  canvas.style.cursor=state==='playing'?'none':'default';
+  draw();
+}
+function serve(direction){
+  const angle=(.15+Math.random()*.42)*(Math.random()<.5?-1:1);
+  const speed=duo?390:355+Math.min(scores[0]*12,150);
+  ball={x:480,y:middle,vx:direction*speed*Math.cos(angle),vy:speed*Math.sin(angle)};
+  delay=.85;
+  hits=0;
+}
+function start(){
+  scores=[0,0];
+  players=[middle,middle];
+  record=false;
+  serve(Math.random()<.5?-1:1);
+  change('playing');
+  beep(540,.13);
+  canvas.focus({preventScroll:true});
+}
+function pause(){
+  if(state==='playing'){ change('paused'); beep(260) }
+}
+function choose(index){
+  if(state==='home'){ duo=index===1; start() }
+  else if(state==='paused' && index===0){ change('playing'); beep(490) }
+  else if(index===(state==='paused'?1:0)) start();
+  else change('home');
+}
+function point(i){
+  scores[i]++;
+  if(!duo && scores[0]>best){
+    best=scores[0];
+    record=true;
+    try { localStorage.setItem(storageKey,String(best)) } catch {}
+  }
+  beep(i===0?740:165,.2);
+  if(duo?scores[i]>=11:scores[1]>=5) change('over');
+  else serve(i===0?1:-1);
+}
+function bounce(i){
+  const angle=(ball.y-players[i])/(half+radius)*1.04;
+  const speed=Math.min(900,Math.hypot(ball.vx,ball.vy)*1.055);
+  ball.vx=(i===0?1:-1)*speed*Math.cos(angle);
+  ball.vy=speed*Math.sin(angle);
+  hits++;
+  beep(i===0?430:330);
+}
+const held=(a,b)=>Number(keys.has(a)||keys.has(b));
+function update(dt){
+  const arrows=held('arrowdown','arrowright')-held('arrowup','arrowleft');
+  const wasd=held('s','d')-held('w','a');
+  if(duo){
+    players[0]+=arrows*570*dt;
+    players[1]+=wasd*570*dt;
+  } else {
+    const direction=clamp(arrows+wasd,-1,1);
+    if(direction){
+      target=null;
+      players[0]+=direction*570*dt;
+    } else if(target!==null) players[0]+=clamp(target-players[0],-1250*dt,1250*dt);
+    const speed=235+Math.min(scores[0]*14,145)+Math.min(hits*4,50);
+    const aim=ball.vx>0?ball.y+Math.sin(time*3.4)*14+Math.sin(time*1.7)*7:middle;
+    players[1]+=clamp(aim-players[1],-speed*dt,speed*dt);
+  }
+  for(let i=0;i<2;i++) players[i]=clamp(players[i],topY+half,bottomY-half);
+  if(delay>0){ delay-=dt; return }
+  const oldX=ball.x;
+  ball.x+=ball.vx*dt;
+  ball.y+=ball.vy*dt;
+  if(ball.y<topY+radius || ball.y>bottomY-radius){
+    const wall=ball.y<middle?topY+radius:bottomY-radius;
+    ball.y=2*wall-ball.y;
+    ball.vy*=-1;
+    beep(210,.04);
+  }
+  // Test the leading edge as it crosses the paddle face.
+  const side=ball.vx<0?0:1, face=side?917-radius:43+radius;
+  const crosses=side?oldX<face && ball.x>=face:oldX>face && ball.x<=face;
+  if(crosses && Math.abs(ball.y-players[side])<=half+radius){
+    ball.x=face;
+    bounce(side);
+  }
+  if(ball.x<-radius) point(1);
+  else if(ball.x>960+radius) point(0);
+}
+
+const glyphs={
+ A:'0E11111F111111',B:'1E11111E11111E',C:'0F10101010100F',
+ D:'1E11111111111E',E:'1F10101E10101F',F:'1F10101E101010',
+ G:'0F10101711110F',H:'1111111F111111',I:'1F04040404041F',
+ J:'0702020212120C',K:'11121418141211',L:'1010101010101F',
+ M:'111B1515111111',N:'11191513111111',O:'0E11111111110E',
+ P:'1E11111E101010',Q:'0E11111115120D',R:'1E11111E141211',
+ S:'0F10100E01011E',T:'1F040404040404',U:'1111111111110E',
+ V:'11111111110A04',W:'11111115151B11',X:'11110A040A1111',
+ Y:'11110A04040404',Z:'1F01020408101F',
+ 0:'0E11131519110E',1:'040C040404040E',2:'0E11010204081F',
+ 3:'1E01010E01011E',4:'02060A121F0202',5:'1F10101E01011E',
+ 6:'0E10101E11110E',7:'1F010204080808',8:'0E11110E11110E',
+ 9:'0E11110F01010E',' ':'00000000000000'
+};
+function box(x,y,w,h,color='white'){
+  ctx.fillStyle=color;
+  ctx.fillRect(Math.round(x),Math.round(y),w,h);
+}
+function pixel(str,x,y,size){
+  let left=x-(6*str.length-1)*size/2;
+  for(const ch of str){
+    for(let row=0;row<7;row++){
+      const bits=parseInt(glyphs[ch].slice(row*2,row*2+2),16);
+      for(let j=0;j<5;j++) if(bits&(16>>j)) box(left+j*size,y+row*size,size,size);
+    }
+    left+=6*size;
+  }
+}
+function text(str,x,y,size=17,align='center',color='white'){
+  ctx.fillStyle=color;
+  ctx.font='bold '+size+'px "Courier New",monospace';
+  ctx.textAlign=align;
+  ctx.textBaseline='middle';
+  ctx.fillText(str,x,y);
+}
+function button(label,y,index,active){
+  buttons.push({y,index});
+  if(active) box(310,y,340,46);
+  text(active?'> '+label+' <':label,480,y+24,21,'center',active?'black':'white');
+}
+function draw(){
+  buttons=[];
+  box(0,0,960,600,'black');
+  box(16,72,928,4);
+  box(16,540,928,4);
+  text(sound?'M  SOUND ON':'M  SOUND OFF',935,36,16,'right');
+  if(state==='home'){
+    text('HIGH SCORE  '+pad(best),25,36,19,'left');
+    text('ARCADE  /  01',480,36,16);
+    box(30,middle+Math.sin(time*.85)*115-half,13,84);
+    box(917,middle+Math.sin(time*.85+2.6)*115-half,13,84);
+    pixel('SLOP PONG',480,132,13);
+    box(154,251,652,3);
+    button('1 PLAYER',300,0,!duo);
+    button('2 PLAYERS',356,1,duo);
+    text(duo?'PLAYER 1 vs. PLAYER 2':'YOU vs. COMPUTER',480,433,16);
+    if(time%1.35<1.04) text('press any key to start',480,488,23);
+    text('↑ ↓  SELECT',24,574,16,'left');
+    text('ENTER  START',480,574,16);
+    text('OR CLICK',935,574,16,'right');
+    return;
+  }
+  for(let y=85;y<532;y+=24) box(478,y,4,12);
+  pixel(pad(scores[0]),390,15,6);
+  pixel(pad(scores[1]),570,15,6);
+  text(duo?'P1':'YOU',275,37,19);
+  text(duo?'P2':'CPU',685,37,19);
+  text(duo?'FIRST TO 11':'BEST  '+pad(best),24,37,17,'left');
+  box(30,players[0]-half,13,84);
+  box(917,players[1]-half,13,84);
+  if(delay<=0 || Math.floor(time*8)%2===0) box(ball.x-radius,ball.y-radius,14,14);
+  text(duo?'P1  ↑ ↓':'↑ ↓  /  WASD  /  MOUSE',24,574,17,'left');
+  text('ESC  PAUSE',480,574,16);
+  text(duo?'P2  W A S D':'5 MISSES MAX',936,574,17,'right');
+  if(state==='playing') return;
+  box(175,125,610,368);
+  box(178,128,604,362,'black');
+  if(state==='paused'){
+    pixel('PAUSED',480,163,8);
+    ['RESUME','RESTART','QUIT'].forEach((label,i)=>button(label,264+i*59,i,selected===i));
+  } else {
+    pixel(duo?(scores[0]>scores[1]?'P1 WINS':'P2 WINS'):'GAME OVER',480,163,8);
+    text(duo?scores.join('  -  '):(record?'NEW HIGH SCORE!  ':'SCORE  ')+pad(scores[0]),480,250,19);
+    button('PLAY AGAIN',302,0,selected===0);
+    button('QUIT',361,1,selected===1);
+  }
+}
+
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey || e.altKey || e.metaKey || e.key==='Tab') return;
+  e.preventDefault();
+  if(e.repeat) return;
+  enableAudio();
+  const k=e.key.toLowerCase();
+  if(k==='m'){ sound=!sound; beep(620); return }
+  if(state==='playing'){
+    if(k==='escape') pause();
+    else keys.add(k);
+    return;
+  }
+  const up=['arrowup','arrowleft','w','a'].includes(k);
+  const down=['arrowdown','arrowright','s','d'].includes(k);
+  if(state==='home'){
+    if(up || down){ duo=!duo; beep(360); return }
+    if(k==='1' || k==='2') duo=k==='2';
+    start();
+  } else if(k==='escape') change(state==='paused'?'playing':'home');
+  else if(up || down){
+    const count=state==='paused'?3:2;
+    selected=(selected+(up?-1:1)+count)%count;
+    beep(350,.04);
+  } else if(k==='enter' || k===' ') choose(selected);
+});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+function pointer(e){
+  const bounds=canvas.getBoundingClientRect();
+  const x=(e.clientX-bounds.left)*960/bounds.width;
+  const y=(e.clientY-bounds.top)*600/bounds.height;
+  const click=e.type==='pointerdown';
+  if(click){
+    e.preventDefault();
+    enableAudio();
+    if(x>790 && y<65){ sound=!sound; beep(620); return }
+  }
+  if(state==='playing'){
+    if(click && y>540 && Math.abs(x-480)<90) pause();
+    else if(!duo) target=y;
+    return;
+  }
+  const hit=buttons.find(b=>x>=310 && x<=650 && y>=b.y && y<=b.y+46);
+  canvas.style.cursor=hit || state==='home'?'pointer':'default';
+  if(hit){
+    if(state==='home') duo=hit.index===1;
+    else selected=hit.index;
+    if(click) choose(hit.index);
+  } else if(click && state==='home') start();
+}
+canvas.addEventListener('pointermove',pointer);
+canvas.addEventListener('pointerdown',pointer);
+window.addEventListener('blur',pause);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause() });
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);
+  last=now;
+  time+=dt;
+  const steps=Math.ceil(dt*180);
+  for(let i=0;i<steps && state==='playing';i++) update(dt/steps);
+  draw();
+  requestAnimationFrame(frame);
+}
+draw();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
