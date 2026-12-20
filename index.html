@@ -18,7 +18,7 @@ body{height:100dvh;color:white;font:bold 16px monospace}
 </head>
 <body>
 
-<canvas id="game" width="960" height="600" tabindex="0" aria-label="SLOP PONG. Press 1 for solo or 2 for two players. Arrows control player one, WASD controls player two. Escape pauses."></canvas>
+<canvas id="game" width="960" height="600" tabindex="0" aria-label="SLOP PONG. Press 1 for solo or 2 for two players. Arrows control player one (right or bottom), WASD controls player two (left or top). Escape pauses."></canvas>
 <script>
 'use strict';
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
@@ -297,7 +297,7 @@ function drawLandscape(){
       text('SOLO  /  DRAG ANYWHERE       DUO  /  DRAG ON YOUR HALF',480,571,22);
       return;
     }
-    text(duo?'PLAYER 1 vs. PLAYER 2':'YOU vs. COMPUTER',480,433,16);
+    text(duo?'PLAYER 2 vs. PLAYER 1':'COMPUTER vs. YOU',480,433,16);
     if(time%1.35<1.04) text('press any key to start',480,488,23);
     text('↑ ↓  SELECT',24,574,16,'left');
     text('ENTER  START',480,574,16);
@@ -305,23 +305,24 @@ function drawLandscape(){
     return;
   }
   for(let y=85;y<532;y+=24) box(478,y,4,12);
-  pixel(pad(scores[0]),390,15,6);
-  pixel(pad(scores[1]),570,15,6);
-  text(duo?'P1':'YOU',275,37,19);
-  text(duo?'P2':'CPU',685,37,19);
+  // Mirror the landscape view only. P1 stays at index 0 through rotations.
+  pixel(pad(scores[1]),390,15,6);
+  pixel(pad(scores[0]),570,15,6);
+  text(duo?'P2':'CPU',275,37,19);
+  text(duo?'P1':'YOU',685,37,19);
   text(duo?'FIRST TO 11':'BEST  '+pad(best),24,37,17,'left');
-  box(30,players[0]-half,13,84);
-  box(917,players[1]-half,13,84);
-  if(delay<=0 || Math.floor(time*8)%2===0) box(ball.x-radius,ball.y-radius,14,14);
+  box(30,players[1]-half,13,84);
+  box(917,players[0]-half,13,84);
+  if(delay<=0 || Math.floor(time*8)%2===0) box(960-ball.x-radius,ball.y-radius,14,14);
   if(touch){
     if(duo){
-      text('P1  /  DRAG LEFT HALF',240,572,23);
-      text('P2  /  DRAG RIGHT HALF',720,572,23);
-    } else text('DRAG UP OR DOWN ANYWHERE',480,572,23);
+      text('P2  /  DRAG LEFT HALF',240,572,23);
+      text('P1  /  DRAG RIGHT HALF',720,572,23);
+    } else text('RIGHT PADDLE  /  DRAG UP OR DOWN ANYWHERE',480,572,23);
   } else {
-  text(duo?'P1  ↑ ↓':'↑ ↓  /  WASD  /  MOUSE',24,574,17,'left');
+  text(duo?'P2  W A S D':'5 MISSES MAX',24,574,17,'left');
   text('ESC  PAUSE',480,574,16);
-  text(duo?'P2  W A S D':'5 MISSES MAX',936,574,17,'right');
+  text(duo?'P1  ↑ ↓':'↑ ↓  /  WASD  /  MOUSE',936,574,17,'right');
   }
   if(state==='playing') return;
   box(175,125,610,368);
@@ -331,7 +332,7 @@ function drawLandscape(){
     ['RESUME','RESTART','QUIT'].forEach((label,i)=>button(label,264+i*59,i,selected===i));
   } else {
     pixel(duo?(scores[0]>scores[1]?'P1 WINS':'P2 WINS'):'GAME OVER',480,163,8);
-    text(duo?scores.join('  -  '):(record?'NEW HIGH SCORE!  ':'SCORE  ')+pad(scores[0]),480,250,19);
+    text(duo?[scores[1],scores[0]].join('  -  '):(record?'NEW HIGH SCORE!  ':'SCORE  ')+pad(scores[0]),480,250,19);
     button('PLAY AGAIN',302,0,selected===0);
     button('QUIT',361,1,selected===1);
   }
@@ -396,7 +397,7 @@ function pointer(e){
   }
   if(state==='playing'){
     if(finger){
-      const side=duo && (portrait?y<550:x>=480)?1:0;
+      const side=duo && (portrait?y<550:x<480)?1:0;
       if([...drags.values()].some(d=>d.side===side)) return;
       target=null;
       drags.set(e.pointerId,{side,axis});
